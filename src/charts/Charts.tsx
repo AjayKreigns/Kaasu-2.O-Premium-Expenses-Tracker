@@ -20,8 +20,8 @@ import {prefersReducedMotion} from '../components/Motion';
 /** Charts draw themselves in; skipped when the OS asks for reduced motion. */
 const DRAW_IN = {
   isAnimationActive: !prefersReducedMotion(),
-  animationBegin: 150,
-  animationDuration: 1000,
+  animationBegin: 0,
+  animationDuration: 400,
   animationEasing: 'ease-out',
 } as const;
 

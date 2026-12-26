@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState, type ReactElement} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType} from 'react';
 import {Theme} from '@astryxdesign/core/theme';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {SideNav, SideNavHeading, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
@@ -28,14 +28,6 @@ import {
 import {defaultThemeSlug, themes} from './astryx-themes';
 import {StoreProvider, useStore} from './state/store';
 import {UIContext, type TxPrefill, type UIActions} from './state/ui';
-import {Dashboard} from './pages/Dashboard';
-import {Transactions} from './pages/Transactions';
-import {Budgets} from './pages/Budgets';
-import {Reports} from './pages/Reports';
-import {Accounts} from './pages/Accounts';
-import {Goals} from './pages/Goals';
-import {Bills} from './pages/Bills';
-import {Settings} from './pages/Settings';
 import {LockScreen} from './components/LockScreen';
 import {hasPin} from './lib/pin';
 import {TransactionDialog} from './components/TransactionDialog';
@@ -44,6 +36,16 @@ import {ImportDialog} from './components/ImportDialog';
 import {StatementImportDialog} from './components/StatementImportDialog';
 import {QuickAddBar} from './components/QuickAddBar';
 import {AutoCapture} from './components/AutoCapture';
+
+// Each page loads on first visit, so the first screen ships (and parses) far less code.
+const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({default: m.Dashboard})));
+const Transactions = lazy(() => import('./pages/Transactions').then(m => ({default: m.Transactions})));
+const Reports = lazy(() => import('./pages/Reports').then(m => ({default: m.Reports})));
+const Accounts = lazy(() => import('./pages/Accounts').then(m => ({default: m.Accounts})));
+const Budgets = lazy(() => import('./pages/Budgets').then(m => ({default: m.Budgets})));
+const Goals = lazy(() => import('./pages/Goals').then(m => ({default: m.Goals})));
+const Bills = lazy(() => import('./pages/Bills').then(m => ({default: m.Bills})));
+const Settings = lazy(() => import('./pages/Settings').then(m => ({default: m.Settings})));
 
 type ThemeSlug = keyof typeof themes;
 type Mode = 'light' | 'dark';
@@ -70,6 +72,23 @@ const GROUPS: {title: string; pages: {id: PageId; label: string; icon: typeof Ho
   {title: 'App', pages: [{id: 'settings', label: 'Settings', icon: Cog6ToothIcon}]},
 ];
 const PAGES = GROUPS.flatMap(g => g.pages);
+
+const VIEWS: Record<PageId, ComponentType> = {
+  dashboard: Dashboard,
+  transactions: Transactions,
+  reports: Reports,
+  accounts: Accounts,
+  budget: Budgets,
+  goals: Goals,
+  bills: Bills,
+  settings: Settings,
+};
+
+const PageLoading = () => (
+  <Center height="100%">
+    <Spinner label="Loading" size="lg" />
+  </Center>
+);
 
 const PALETTES: {value: ThemeSlug; label: string}[] = [
   {value: 'neutral', label: 'Neutral'},
@@ -185,19 +204,8 @@ function Shell({slug, onSlug, mode, onMode}: ShellProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [openTransaction, locked]);
 
-  const nav = (
-    <>
-      {GROUPS.map(g => (
-        <SideNavSection key={g.title} title={g.title}>
-          {g.pages.map(p => (
-            <SideNavItem key={p.id} label={p.label} icon={p.icon} href={`#/${p.id}`} isSelected={page === p.id} />
-          ))}
-        </SideNavSection>
-      ))}
-    </>
-  );
-
-  const sideNav = (
+  // Memoised so a page change or a store update only rebuilds what actually changed.
+  const sideNav = useMemo(() => (
     <SideNav
       header={<SideNavHeading heading="Kaasu" subheading="Expense tracker" icon={<Avatar name="Kaasu" src="./logo.png" size="md" />} headingHref="#/dashboard" />}
       topContent={
@@ -219,36 +227,37 @@ function Shell({slug, onSlug, mode, onMode}: ShellProps) {
           <Switch size="sm" label="Dark mode" labelIcon={MoonIcon} labelPosition="start" labelSpacing="spread" value={mode === 'dark'} onChange={on => onMode(on ? 'dark' : 'light')} />
         </VStack>
       }>
-      {nav}
+      {GROUPS.map(g => (
+        <SideNavSection key={g.title} title={g.title}>
+          {g.pages.map(p => (
+            <SideNavItem key={p.id} label={p.label} icon={p.icon} href={`#/${p.id}`} isSelected={page === p.id} />
+          ))}
+        </SideNavSection>
+      ))}
     </SideNav>
-  );
+  ), [page, slug, mode, onSlug, onMode, openTransaction]);
 
-  let content;
-  if (error) {
-    content = (
-      <Center height="100%">
-        <EmptyState title="Storage unavailable" description={error} />
-      </Center>
+  const content = useMemo(() => {
+    const View = VIEWS[page];    if (error) {
+      return (
+        <Center height="100%">
+          <EmptyState title="Storage unavailable" description={error} />
+        </Center>
+      );
+    }
+    if (!isReady) {
+      return (
+        <Center height="100%">
+          <Spinner label="Loading your data" size="lg" />
+        </Center>
+      );
+    }
+    return (
+      <Suspense fallback={<PageLoading />}>
+        <View />
+      </Suspense>
     );
-  } else if (!isReady) {
-    content = (
-      <Center height="100%">
-        <Spinner label="Loading your data" size="lg" />
-      </Center>
-    );
-  } else {
-    const views: Record<PageId, ReactElement> = {
-      dashboard: <Dashboard />,
-      transactions: <Transactions />,
-      reports: <Reports />,
-      accounts: <Accounts />,
-      budget: <Budgets />,
-      goals: <Goals />,
-      bills: <Bills />,
-      settings: <Settings />,
-    };
-    content = views[page];
-  }
+  }, [page, error, isReady]);
 
   if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
 
@@ -257,10 +266,11 @@ function Shell({slug, onSlug, mode, onMode}: ShellProps) {
       <AppShell sideNav={sideNav} contentPadding={0}>
         {content}
       </AppShell>
-      <TransactionDialog isOpen={txDialog.open} editId={txDialog.id} prefill={txDialog.prefill} onClose={() => setTxDialog(d => ({...d, open: false}))} />
-      <BudgetDialog isOpen={budgetOpen} onClose={() => setBudgetOpen(false)} />
-      <ImportDialog isOpen={importOpen} onClose={() => setImportOpen(false)} />
-      <StatementImportDialog isOpen={statementOpen} onClose={() => setStatementOpen(false)} />
+      {/* Dialogs exist only while open: closed ones used to hold ~40% of the page's DOM and re-render on every change. */}
+      {txDialog.open ? <TransactionDialog isOpen editId={txDialog.id} prefill={txDialog.prefill} onClose={() => setTxDialog(d => ({...d, open: false}))} /> : null}
+      {budgetOpen ? <BudgetDialog isOpen onClose={() => setBudgetOpen(false)} /> : null}
+      {importOpen ? <ImportDialog isOpen onClose={() => setImportOpen(false)} /> : null}
+      {statementOpen ? <StatementImportDialog isOpen onClose={() => setStatementOpen(false)} /> : null}
       <AutoCapture />
     </UIContext.Provider>
   );

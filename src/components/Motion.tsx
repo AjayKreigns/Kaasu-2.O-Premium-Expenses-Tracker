@@ -6,8 +6,8 @@ import {useAnimator} from '@astryxdesign/core/hooks';
 export const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Pause between neighbours in a staggered entrance, in milliseconds. */
-const STAGGER_MS = 70;
-const MAX_STAGGERED = 8;
+const STAGGER_MS = 30;
+const MAX_STAGGERED = 4;
 
 /**
  * Fades and lifts its content in when it mounts. `index` staggers neighbours so a page builds up
@@ -18,7 +18,7 @@ export function Reveal({children, index = 0}: {children: ReactNode; index?: numb
   const animator = useAnimator(ref);
 
   useLayoutEffect(() => {
-    animator.set({opacity: 0, y: 18, scale: 0.985});
+    animator.set({opacity: 0, y: 10, scale: 0.995});
     const timer = window.setTimeout(() => void animator.animate({opacity: 1, y: 0, scale: 1}), Math.min(index, MAX_STAGGERED) * STAGGER_MS);
     return () => {
       window.clearTimeout(timer);
@@ -63,7 +63,7 @@ const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
  * Counts a number up (or down) to `target`: from 0 the first time, from the previous value after
  * that. Returns the number to show right now; it equals `target` when the tween is over.
  */
-export function useCountUp(target: number, durationMs = 1100): number {
+export function useCountUp(target: number, durationMs = 500): number {
   const [shown, setShown] = useState(() => (prefersReducedMotion() ? target : 0));
   const from = useRef(shown);
 
