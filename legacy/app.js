@@ -22,8 +22,36 @@ const app = {
         this.bindEvents();
         await this.initDB();
         await this.loadData();
+        // These need the DB and loaded data, so they must run after loadData()
+        await this.checkRecurringTransactions();
+        this.checkDailyReminder();
         this.updateUI();
         this.initCharts();
+    },
+
+    // --- Helpers: HTML escaping & local-time date handling ---
+
+    escapeHTML(value) {
+        return String(value ?? '').replace(/[&<>"']/g, ch => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+    },
+
+    // 'YYYY-MM-DD' -> Date at local midnight (new Date('YYYY-MM-DD') would parse as UTC)
+    parseLocalDate(value) {
+        if (value instanceof Date) return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
+        if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        const d = new Date(value);
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    },
+
+    // Date -> 'YYYY-MM-DD' in local time (toISOString() would convert to UTC)
+    toLocalISO(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
     },
 
     // Cache DOM Elements
@@ -176,11 +204,12 @@ const app = {
         document.addEventListener('keydown', (e) => {
             // Ignore if typing in an input or textarea
             if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+            // Don't hijack browser shortcuts (Ctrl/Cmd+A = select all, etc.)
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            // Don't reset the form while a modal is already open
+            if (this.els.modalExp.classList.contains('show') || this.els.modalBudget.classList.contains('show')) return;
 
-            const isAKey = e.key === 'a' || e.key === 'A';
-            const hasModifier = e.ctrlKey || e.metaKey; // Ctrl+A or Cmd+A (Mac)
-
-            if (isAKey || (hasModifier && isAKey)) {
+            if (e.key === 'a' || e.key === 'A') {
                 e.preventDefault();
                 this.openTransactionModal();
             }
@@ -265,13 +294,13 @@ const app = {
             this.updateCharts();
         });
 
-        this.checkRecurringTransactions();
-        this.checkDailyReminder();
+        // Re-render budgets when the rollover toggle changes
+        document.getElementById('budget-rollover-toggle')?.addEventListener('change', () => this.renderBudgetProgress());
     },
 
     checkDailyReminder() {
         if ('Notification' in window) {
-            Notification.requestPermission();
+            if (Notification.permission === 'default') Notification.requestPermission();
 
             const lastNotified = localStorage.getItem('kaasu_last_notified');
             const todayStr = new Date().toDateString();
@@ -281,7 +310,7 @@ const app = {
                 // If it's past 8 PM
                 if (now.getHours() >= 20) {
                     // Check if a transaction exists today
-                    const todayLocalStr = now.toISOString().split('T')[0];
+                    const todayLocalStr = this.toLocalISO(now);
                     const hasLoggedToday = this.expenses.some(e => e.date === todayLocalStr);
 
                     if (!hasLoggedToday) {
@@ -289,7 +318,7 @@ const app = {
                             if (Notification.permission === 'granted') {
                                 new Notification('Kaasu Expense Tracker', {
                                     body: "Don't forget to log your expenses today! Keep your budget up to date.",
-                                    icon: 'favicon.ico'
+                                    icon: 'logo.png'
                                 });
                                 localStorage.setItem('kaasu_last_notified', todayStr);
                             }
@@ -439,11 +468,11 @@ const app = {
         if (!filterValue || filterValue === 'all') return dataset;
         if (filterValue === 'custom') {
             if (!startInput || !endInput || !startInput.value || !endInput.value) return dataset;
-            const start = new Date(startInput.value);
-            const end = new Date(endInput.value);
+            const start = this.parseLocalDate(startInput.value);
+            const end = this.parseLocalDate(endInput.value);
             end.setHours(23, 59, 59, 999);
             return dataset.filter(e => {
-                const d = new Date(e.date);
+                const d = this.parseLocalDate(e.date);
                 return d >= start && d <= end;
             });
         }
@@ -452,15 +481,33 @@ const app = {
             const start = new Date(now.getFullYear(), now.getMonth(), 1);
             const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
             return dataset.filter(e => {
-                const d = new Date(e.date);
+                const d = this.parseLocalDate(e.date);
                 return d >= start && d <= end;
             });
         }
 
+        // "Last N days" = N calendar days including today (matches the trend chart)
         const days = parseInt(filterValue);
+        if (isNaN(days)) return dataset;
         const cutoffDate = new Date();
-        cutoffDate.setDate(cutoffDate.getDate() - days);
-        return dataset.filter(e => new Date(e.date) >= cutoffDate);
+        cutoffDate.setHours(0, 0, 0, 0);
+        cutoffDate.setDate(cutoffDate.getDate() - (days - 1));
+        return dataset.filter(e => this.parseLocalDate(e.date) >= cutoffDate);
+    },
+
+    // Transactions matching every filter on the Transactions page (before pagination)
+    getFilteredTransactions() {
+        const filterType = this.els.filterType.value;
+        const filterCat = this.els.filterCategory.value;
+
+        let filtered = this.getFilteredDataByDate(this.expenses, this.els.transDateFilter?.value, this.els.transStartDate, this.els.transEndDate);
+        if (filterType !== 'All') filtered = filtered.filter(e => e.type === filterType);
+        if (filterCat !== 'All') filtered = filtered.filter(e => e.category === filterCat);
+        if (this.els.transSearch?.value) {
+            const term = this.els.transSearch.value.toLowerCase();
+            filtered = filtered.filter(e => e.desc.toLowerCase().includes(term));
+        }
+        return filtered;
     },
 
     getFilteredDashboardExpenses() {
@@ -496,7 +543,7 @@ const app = {
     },
 
     formatDate(dateString) {
-        const d = new Date(dateString);
+        const d = this.parseLocalDate(dateString);
         const dd = String(d.getDate()).padStart(2, '0');
         const mm = String(d.getMonth() + 1).padStart(2, '0');
         const yyyy = d.getFullYear();
@@ -524,27 +571,25 @@ const app = {
                 return (totalSavings < 0) ? '-' + str : str;
             });
 
-            // Calculate previous month savings
+            // Compare THIS month's savings with LAST month's (independent of the dashboard filter)
             const now = new Date();
             const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+            const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
 
-            let prevInc = 0, prevExp = 0;
             const prevExpenses = this.expenses.filter(e => {
-                const d = new Date(e.date);
+                const d = this.parseLocalDate(e.date);
                 return d >= prevMonth && d <= prevMonthEnd;
             });
-            prevExpenses.forEach(e => {
-                if (e.type === 'income') prevInc += e.amount;
-                else prevExp += e.amount;
-            });
-            const prevSavings = prevInc - prevExp;
+            const prevTotals = this.calculateTotals(prevExpenses);
+            const prevSavings = prevTotals.totalIncome - prevTotals.totalExpense;
+            const curTotals = this.calculateTotals(this.getFilteredDataByDate(this.expenses, 'current_month'));
+            const curSavings = curTotals.totalIncome - curTotals.totalExpense;
 
             if (this.els.dashSavingsInsight) {
                 if (prevSavings === 0 && prevExpenses.length === 0) {
                     this.els.dashSavingsInsight.textContent = "Pona masathuku data illappa";
                 } else {
-                    const diff = totalSavings - prevSavings;
+                    const diff = curSavings - prevSavings;
                     if (diff > 0) {
                         this.els.dashSavingsInsight.textContent = `Pona masam vida ${this.formatMoney(diff)} adhigam! Semma!`;
                         this.els.dashSavingsInsight.style.color = '#86efac';
@@ -576,9 +621,9 @@ const app = {
             const isInc = trans.type === 'income';
 
             tr.innerHTML = `
-                <td><strong>${trans.desc}</strong></td>
+                <td><strong>${this.escapeHTML(trans.desc)}</strong></td>
                 <td><span class="type-badge ${isInc ? 'type-inc' : 'type-exp'}">${isInc ? 'Income' : 'Expense'}</span></td>
-                <td><span class="cat-badge">${trans.category}</span></td>
+                <td><span class="cat-badge">${this.escapeHTML(trans.category)}</span></td>
                 <td>${this.formatDate(trans.date)}</td>
                 <td class="${isInc ? 'text-green' : 'text-red'}"><strong>${isInc ? '+' : '-'}${this.formatMoney(trans.amount)}</strong></td>
             `;
@@ -588,16 +633,7 @@ const app = {
 
     renderTransactionsTable() {
         this.els.expTableBody.innerHTML = '';
-        const filterType = this.els.filterType.value;
-        const filterCat = this.els.filterCategory.value;
-
-        let filtered = this.getFilteredDataByDate(this.expenses, this.els.transDateFilter?.value, this.els.transStartDate, this.els.transEndDate);
-        if (filterType !== 'All') filtered = filtered.filter(e => e.type === filterType);
-        if (filterCat !== 'All') filtered = filtered.filter(e => e.category === filterCat);
-        if (this.els.transSearch?.value) {
-            const term = this.els.transSearch.value.toLowerCase();
-            filtered = filtered.filter(e => e.desc.toLowerCase().includes(term));
-        }
+        let filtered = this.getFilteredTransactions();
 
         const qty = this.els.transPagination?.value || 'all';
         if (qty !== 'all') {
@@ -615,14 +651,14 @@ const app = {
             const isInc = trans.type === 'income';
 
             tr.innerHTML = `
-                <td><strong>${trans.desc}</strong></td>
+                <td><strong>${this.escapeHTML(trans.desc)}</strong></td>
                 <td><span class="type-badge ${isInc ? 'type-inc' : 'type-exp'}">${isInc ? 'Income' : 'Expense'}</span></td>
-                <td><span class="cat-badge">${trans.category}</span></td>
+                <td><span class="cat-badge">${this.escapeHTML(trans.category)}</span></td>
                 <td>${this.formatDate(trans.date)}</td>
                 <td class="${isInc ? 'text-green' : 'text-red'}"><strong>${isInc ? '+' : '-'}${this.formatMoney(trans.amount)}</strong></td>
                 <td>
-                    <button class="btn btn-icon text-info" onclick="app.editTransaction(${trans.id})"><i class='bx bx-edit-alt'></i></button>
-                    <button class="btn btn-icon text-danger" onclick="app.deleteTransaction(${trans.id})"><i class='bx bx-trash'></i></button>
+                    <button class="btn btn-icon text-info" onclick="app.editTransaction(${Number(trans.id)})"><i class='bx bx-edit-alt'></i></button>
+                    <button class="btn btn-icon text-danger" onclick="app.deleteTransaction(${Number(trans.id)})"><i class='bx bx-trash'></i></button>
                 </td>
             `;
             this.els.expTableBody.appendChild(tr);
@@ -663,13 +699,6 @@ const app = {
 
         // Envelope Budget Rollover Math
         const isRolloverEnabled = document.getElementById('budget-rollover-toggle')?.checked;
-        let firstExpenseDates = {};
-
-        this.expenses.filter(e => e.type === 'expense').forEach(exp => {
-            // For rollover we need ALL time expenses, otherwise just current month if not enabled.
-            // Wait, we can't easily filter 'current month' without doubling up loops.
-            // Let's rely on getFilteredDataByDate for current month for the baseline.
-        });
 
         // Current Month Expenses
         const currentMonthData = this.getFilteredDataByDate(this.expenses, 'current_month');
@@ -691,7 +720,7 @@ const app = {
                 this.expenses.forEach(e => {
                     if (e.type === 'expense' && e.category === cat) {
                         allTimeCatExp += Number(e.amount);
-                        const d = new Date(e.date);
+                        const d = this.parseLocalDate(e.date);
                         if (d < firstDate) firstDate = d;
                     }
                 });
@@ -725,18 +754,18 @@ const app = {
             let msg = '';
             if (adjustedLimit > 0 && remaining > 0) {
                 const dailySafe = Math.floor(remaining / daysLeft);
-                msg += ` (Safe ₹${dailySafe}/day)`;
+                msg += ` (Safe ${this.formatMoney(dailySafe)}/day)`;
             } else if (adjustedLimit > 0 && remaining <= 0) {
                 msg += ` (No limit left!)`;
             }
 
             if (rolloverLeftover > 0) {
-                msg += ` | +₹${this.formatMoney(rolloverLeftover)} Rollover`;
+                msg += ` | +${this.formatMoney(rolloverLeftover)} Rollover`;
             }
 
             item.innerHTML = `
                 <div class="budget-info">
-                    <span class="budget-cat">${cat}</span>
+                    <span class="budget-cat">${this.escapeHTML(cat)}</span>
                     <span class="budget-amt">${this.formatMoney(spent)} / ${this.formatMoney(adjustedLimit)}</span>
                 </div>
                 <div class="progress-bar">
@@ -768,12 +797,14 @@ const app = {
             this.els.expDesc.value = trans.desc;
             this.els.expCategory.value = trans.category;
             this.els.expDate.value = trans.date;
+            // Keep the existing recurrence so editing doesn't silently reset it
+            if (this.els.expRecurring) this.els.expRecurring.value = trans.recurring || 'none';
         } else {
             this.els.expForm.reset();
             document.querySelector(`input[name="trans-type"][value="expense"]`).checked = true;
             this.populateFormCategories('expense');
             this.els.expCategory.value = '';
-            this.els.expDate.value = new Date().toISOString().split('T')[0];
+            this.els.expDate.value = this.toLocalISO(new Date());
             if (this.els.expRecurring) this.els.expRecurring.value = 'none';
             document.getElementById('exp-id').value = '';
         }
@@ -918,26 +949,35 @@ const app = {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
 
-        for (const e of this.expenses) {
-            if (!e.recurring || e.recurring === 'none') continue;
+        // Snapshot the anchors first: only these generate new entries
+        const anchors = this.expenses.filter(e => e.recurring && e.recurring !== 'none');
 
-            let lastDate = new Date(e.lastRecurringDate || e.date);
-            lastDate.setHours(0, 0, 0, 0);
+        for (const e of anchors) {
+            let lastDate = this.parseLocalDate(e.lastRecurringDate || e.date);
+            const anchorDay = this.parseLocalDate(e.date).getDate();
+            let guard = 0; // safety net against runaway loops on corrupt data
 
             // Generate all missing intervals up to today
-            while (true) {
+            while (guard++ < 3660) {
                 let nextDate = new Date(lastDate);
                 if (e.recurring === 'daily') nextDate.setDate(nextDate.getDate() + 1);
                 else if (e.recurring === 'weekly') nextDate.setDate(nextDate.getDate() + 7);
-                else if (e.recurring === 'monthly') nextDate.setMonth(nextDate.getMonth() + 1);
+                else if (e.recurring === 'monthly') {
+                    // Move to the 1st first so Jan 31 + 1 month = Feb 28/29, not Mar 3
+                    nextDate.setDate(1);
+                    nextDate.setMonth(nextDate.getMonth() + 1);
+                    const daysInMonth = new Date(nextDate.getFullYear(), nextDate.getMonth() + 1, 0).getDate();
+                    nextDate.setDate(Math.min(anchorDay, daysInMonth));
+                } else break;
 
                 if (nextDate > today) break;
 
-                // Create duplicate
+                // Generated copies are one-time entries; only the anchor keeps recurring
                 const clone = { ...e };
                 delete clone.id; // Let IndexedDB assign a new ID
-                clone.date = nextDate.toISOString().split('T')[0];
-                clone.lastRecurringDate = clone.date;
+                clone.date = this.toLocalISO(nextDate);
+                clone.recurring = 'none';
+                delete clone.lastRecurringDate;
 
                 store.add(clone);
 
@@ -945,7 +985,7 @@ const app = {
                 e.lastRecurringDate = clone.date;
                 store.put(e);
 
-                lastDate = new Date(nextDate);
+                lastDate = nextDate;
                 modifications = true;
             }
         }
@@ -968,7 +1008,22 @@ const app = {
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF();
 
-        const { totalIncome, totalExpense, balance } = this.calculateTotals();
+        // Same filters as the Transactions table (date, type, category, search)
+        const filtered = this.getFilteredTransactions();
+        const { totalIncome, totalExpense, balance } = this.calculateTotals(filtered);
+
+        // Human-readable description of what is included
+        const dateSel = this.els.transDateFilter;
+        let periodLabel = 'All Time';
+        if (dateSel && dateSel.value !== 'all') {
+            periodLabel = (dateSel.value === 'custom' && this.els.transStartDate.value && this.els.transEndDate.value)
+                ? `${this.formatDate(this.els.transStartDate.value)} - ${this.formatDate(this.els.transEndDate.value)}`
+                : dateSel.options[dateSel.selectedIndex].text;
+        }
+        const extraFilters = [];
+        if (this.els.filterType.value !== 'All') extraFilters.push(`Type: ${this.els.filterType.value}`);
+        if (this.els.filterCategory.value !== 'All') extraFilters.push(`Category: ${this.els.filterCategory.value}`);
+        if (this.els.transSearch?.value) extraFilters.push(`Search: "${this.els.transSearch.value}"`);
 
         try {
             const res = await fetch('logo.png');
@@ -1012,7 +1067,10 @@ const app = {
         doc.setFontSize(9);
         doc.text(`Generated on: ${this.formatDate(new Date())}`, 14, 51);
 
-        doc.text(`Period: All Time`, 14, 60);
+        doc.text(`Period: ${periodLabel}`, 14, 56);
+        if (extraFilters.length) {
+            doc.text(doc.splitTextToSize(`Filters: ${extraFilters.join(' | ')}`, 80).slice(0, 2), 14, 60);
+        }
 
         // Summary Box
         doc.setFillColor(245, 246, 250);
@@ -1037,13 +1095,6 @@ const app = {
 
         const tableColumn = ["Date", "Description", "Category", "Type", "Amount"];
         const tableRows = [];
-
-        // Apply visual filters logic
-        const filterType = this.els.filterType.value;
-        const filterCat = this.els.filterCategory.value;
-        let filtered = this.expenses;
-        if (filterType !== 'All') filtered = filtered.filter(e => e.type === filterType);
-        if (filterCat !== 'All') filtered = filtered.filter(e => e.category === filterCat);
 
         filtered.forEach(trans => {
             const transData = [
@@ -1102,14 +1153,15 @@ const app = {
     },
 
     exportCSV() {
-        const headers = ["ID", "Type", "Amount", "Description", "Category", "Date"];
+        const headers = ["ID", "Type", "Amount", "Description", "Category", "Date", "Recurring"];
         const rows = this.expenses.map(e => [
             e.id,
             e.type,
             e.amount,
-            `"${e.desc.replace(/"/g, '""')}"`,
-            `"${e.category}"`,
-            e.date
+            `"${String(e.desc).replace(/"/g, '""')}"`,
+            `"${String(e.category).replace(/"/g, '""')}"`,
+            e.date,
+            e.recurring || 'none'
         ]);
         const csvContent = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
 
@@ -1124,63 +1176,100 @@ const app = {
         URL.revokeObjectURL(url);
     },
 
+    // Normalise an imported date cell (Date object, 'YYYY-MM-DD' or 'DD/MM/YYYY') to 'YYYY-MM-DD', or null if invalid
+    normalizeImportDate(cell) {
+        if (cell instanceof Date && !isNaN(cell)) return this.toLocalISO(cell);
+        const s = String(cell ?? '').trim();
+        let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+        let y, mo, d;
+        if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+        else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+        else return null;
+        const dt = new Date(y, mo - 1, d);
+        if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+        return this.toLocalISO(dt);
+    },
+
     async importData(e) {
         if (!e.target.files.length) return;
         const file = e.target.files[0];
         const reader = new FileReader();
+        const resetInput = () => { this.els.fileImport.value = ''; };
+
+        reader.onerror = () => {
+            alert('Could not read the selected file.');
+            resetInput();
+        };
 
         reader.onload = async (event) => {
             try {
                 const data = new Uint8Array(event.target.result);
-                const workbook = XLSX.read(data, { type: 'array' });
-
-                const firstSheetName = workbook.SheetNames[0];
-                const worksheet = workbook.Sheets[firstSheetName];
-
-                // Convert to JSON array of arrays
-                const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: true });
 
                 if (rows.length < 2) throw new Error("Empty or invalid file");
 
-                const tx = this.db.transaction(['expenses'], 'readwrite');
-                const storeE = tx.objectStore('expenses');
-                await new Promise(res => { storeE.clear().onsuccess = res; });
-
-                // Start from 1 to skip headers
+                // 1) Parse & validate everything BEFORE touching existing data
+                // Expected columns: ID, Type, Amount, Description, Category, Date, [Recurring]
+                const valid = [];
+                let skipped = 0;
                 for (let i = 1; i < rows.length; i++) {
                     const row = rows[i];
                     if (!row || row.length === 0) continue; // Skip empty rows
 
-                    // Expected Headers format: ["ID", "Type", "Amount", "Description", "Category", "Date"]
-                    // Mapping row indices based on export format
-                    const id = Number(row[0]) || Date.now() + i;
-                    const type = String(row[1]).toLowerCase().trim();
+                    const type = String(row[1] ?? '').toLowerCase().trim();
                     const amount = Number(row[2]);
-                    const desc = String(row[3] || 'N/A').trim();
-                    const category = String(row[4] || 'Other').trim();
-                    const date = row[5] ? String(row[5]).trim() : new Date().toISOString().split('T')[0];
-
-                    if (!isNaN(amount) && (type === 'income' || type === 'expense')) {
-                        storeE.add({
-                            id: id,
-                            type: type,
-                            amount: amount,
-                            desc: desc,
-                            category: category,
-                            date: date
-                        });
+                    const date = this.normalizeImportDate(row[5]);
+                    if ((type !== 'income' && type !== 'expense') || !isFinite(amount) || amount < 0 || !date) {
+                        skipped++;
+                        continue;
                     }
+                    const recurring = String(row[6] ?? 'none').toLowerCase().trim();
+                    valid.push({
+                        type,
+                        amount,
+                        desc: String(row[3] ?? '').trim() || 'N/A',
+                        category: String(row[4] ?? '').trim() || 'Other',
+                        date,
+                        recurring: ['daily', 'weekly', 'monthly'].includes(recurring) ? recurring : 'none',
+                        lastRecurringDate: date
+                    });
                 }
 
-                alert("Data Successfully Imported!");
-                this.els.fileImport.value = '';
+                if (valid.length === 0) {
+                    throw new Error("No valid transactions found");
+                }
+
+                // 2) Confirm, since importing replaces the current transactions
+                const msg = `Import ${valid.length} transaction(s)` +
+                    (skipped ? ` (${skipped} invalid row(s) will be skipped)` : '') +
+                    `?\n\nThis will REPLACE your ${this.expenses.length} existing transaction(s).`;
+                if (!confirm(msg)) {
+                    resetInput();
+                    return;
+                }
+
+                // 3) Replace in ONE transaction: any failure rolls back, nothing is lost
+                await new Promise((resolve, reject) => {
+                    const tx = this.db.transaction('expenses', 'readwrite');
+                    const store = tx.objectStore('expenses');
+                    store.clear();
+                    valid.forEach(t => store.add(t)); // fresh auto-increment ids avoid duplicate-key failures
+                    tx.oncomplete = resolve;
+                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error || new Error('Import aborted'));
+                });
+
+                resetInput();
                 await this.loadData();
                 this.updateUI();
+                alert(`Data Successfully Imported! (${valid.length} imported${skipped ? `, ${skipped} skipped` : ''})`);
 
             } catch (err) {
                 console.error(err);
-                alert("Failed to import. Ensure file is a valid Kaasu Backup CSV or XLSX.");
-                this.els.fileImport.value = '';
+                alert("Failed to import. Your existing data was not changed. Ensure the file is a valid Kaasu Backup CSV or XLSX.");
+                resetInput();
             }
         };
 
@@ -1257,7 +1346,7 @@ const app = {
                 textStyle: { color: textColor },
                 formatter: (params) => {
                     const d = params[0].data;
-                    return `${d.name}: ₹${d.rawValue} (${d.value.toFixed(1)}%)`;
+                    return `${this.escapeHTML(d.name)}: ${this.formatMoney(d.rawValue)} (${d.value.toFixed(1)}%)`;
                 }
             },
             grid: { left: '2%', right: 80, bottom: '5%', top: '5%', containLabel: true },
@@ -1305,15 +1394,22 @@ const app = {
             }
             this.els.repTopExpense.textContent = topCat !== '-' ? topCat : 'N/A';
 
+            // Number of days the selected period actually covers (inclusive)
+            const DAY = 1000 * 3600 * 24;
+            const todayMid = this.parseLocalDate(new Date());
             let daysCount = 30;
             if (this.els.reportDateFilter) {
                 const fVal = this.els.reportDateFilter.value;
                 if (fVal === 'custom' && this.els.reportStartDate.value && this.els.reportEndDate.value) {
-                    const d1 = new Date(this.els.reportStartDate.value);
-                    const d2 = new Date(this.els.reportEndDate.value);
-                    daysCount = Math.max(1, Math.ceil((d2 - d1) / (1000 * 3600 * 24)));
+                    const d1 = this.parseLocalDate(this.els.reportStartDate.value);
+                    const d2 = this.parseLocalDate(this.els.reportEndDate.value);
+                    daysCount = Math.max(1, Math.round((d2 - d1) / DAY) + 1);
+                } else if (fVal === 'current_month') {
+                    daysCount = todayMid.getDate(); // days elapsed so far this month
                 } else if (fVal === 'all') {
-                    daysCount = 365;
+                    // From the oldest transaction to today
+                    const oldest = reportData.reduce((min, t) => t.date < min ? t.date : min, this.toLocalISO(todayMid));
+                    daysCount = Math.max(1, Math.round((todayMid - this.parseLocalDate(oldest)) / DAY) + 1);
                 } else {
                     daysCount = parseInt(fVal) || 30;
                 }
@@ -1329,54 +1425,59 @@ const app = {
         let dailyInc = {};
         let dailyExp = {};
 
-        let tStart = new Date();
-        let tEnd = new Date();
-        tStart.setDate(tEnd.getDate() - 29);
+        const DAY_MS = 1000 * 3600 * 24;
+        let tEnd = this.parseLocalDate(new Date());
+        let tStart = new Date(tEnd);
+        tStart.setDate(tStart.getDate() - 29);
 
         if (this.els.reportDateFilter) {
             const rVal = this.els.reportDateFilter.value;
             if (rVal === 'custom' && this.els.reportStartDate.value && this.els.reportEndDate.value) {
-                tStart = new Date(this.els.reportStartDate.value);
-                tEnd = new Date(this.els.reportEndDate.value);
+                tStart = this.parseLocalDate(this.els.reportStartDate.value);
+                tEnd = this.parseLocalDate(this.els.reportEndDate.value);
             } else if (rVal === 'current_month') {
                 const now = new Date();
                 tStart = new Date(now.getFullYear(), now.getMonth(), 1);
                 tEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
             } else if (rVal === 'all') {
                 if (reportData.length) {
-                    tStart = new Date(reportData[reportData.length - 1].date);
+                    tStart = this.parseLocalDate(reportData[reportData.length - 1].date);
                 } else {
                     tStart.setDate(tEnd.getDate() - 365);
                 }
             } else {
-                let dForTrend = parseInt(rVal) || 30;
-                tStart = new Date();
+                const dForTrend = parseInt(rVal) || 30;
+                tStart = new Date(tEnd);
                 tStart.setDate(tEnd.getDate() - dForTrend + 1); // +1 because today is inclusive
             }
         }
 
-        let diffDays = Math.ceil((tEnd - tStart) / (1000 * 3600 * 24)) + 1;
-        if (diffDays > 90 && this.els.reportDateFilter?.value !== 'custom' && this.els.reportDateFilter?.value !== 'current_month') {
-            diffDays = 90;
-            tStart = new Date();
-            tStart.setDate(tEnd.getDate() - 89);
+        let diffDays = Math.round((tEnd - tStart) / DAY_MS) + 1;
+        const rangeMode = this.els.reportDateFilter?.value;
+        // Keep "all time" readable: show only the most recent year (custom/current month are shown in full)
+        if (diffDays > 366 && rangeMode !== 'custom' && rangeMode !== 'current_month') {
+            diffDays = 366;
+            tStart = new Date(tEnd);
+            tStart.setDate(tEnd.getDate() - 365);
         }
         if (diffDays <= 0) diffDays = 1;
 
+        // Key buckets by ISO date (unique across years); labels are display-only
+        const labelOpts = diffDays > 365 ? { day: '2-digit', month: 'short', year: '2-digit' } : { day: '2-digit', month: 'short' };
         for (let i = 0; i < diffDays; i++) {
             const d = new Date(tStart);
             d.setDate(d.getDate() + i);
-            const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-            trendLabels.push(dateStr);
-            dailyInc[dateStr] = 0;
-            dailyExp[dateStr] = 0;
+            const key = this.toLocalISO(d);
+            trendLabels.push(d.toLocaleDateString('en-GB', labelOpts));
+            dailyInc[key] = 0;
+            dailyExp[key] = 0;
         }
 
         reportData.forEach(t => {
-            const dateStr = new Date(t.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-            if (dailyInc[dateStr] !== undefined) {
-                if (t.type === 'income') dailyInc[dateStr] += Number(t.amount);
-                else dailyExp[dateStr] += Number(t.amount);
+            const key = this.toLocalISO(this.parseLocalDate(t.date));
+            if (dailyInc[key] !== undefined) {
+                if (t.type === 'income') dailyInc[key] += Number(t.amount);
+                else dailyExp[key] += Number(t.amount);
             }
         });
 

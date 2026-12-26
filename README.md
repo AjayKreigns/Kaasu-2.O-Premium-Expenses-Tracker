@@ -1,89 +1,75 @@
 # 💰 Kaasu Premium Expense Tracker
 
-**Kaasu Premium** is a sleek, privacy-focused financial management tool designed to help you take control of your spending. Built for simplicity and speed, it allows you to track accounts, manage liabilities, and visualize your financial health in real-time.
+A private, offline-first expense tracker. Track income and spending, set monthly budgets, and see where your money goes. All data stays on your device (IndexedDB), with no accounts and no cloud.
 
----
+[🚀 Live Demo (GitHub Pages)](https://ajaykreigns.github.io/Kaasu-2.O-Premium-Expenses-Tracker/) · [🚀 Live Demo (Netlify)](https://kaasu-premium-expense-tracker.netlify.app/)
 
-## 💎 Key Features
+![Dashboard](screenshots/dashboard.png)
 
-* **Comprehensive Cash Flow Management:** Take full command of your liquidity by monitoring income, tracking expenditures, and managing multi-account balances within a unified interface.
-* **Advanced Visual Analytics:** Gain deep financial insights through dynamic dashboards with interactive charts for monthly spending trends and category-wise breakdowns.
-* **Precision Budgeting & Goal Tracking:** Define custom monthly spending limits and establish long-term savings objectives with real-time progress indicators.
-* **Professional Reporting:** Generate and export comprehensive monthly financial summaries in **PDF format** for archival or tax purposes.
-* **Data Sovereignty:** Maintain full control with **CSV import/export** capabilities, allowing for seamless data migration or secure local backups.
-* **Granular Temporal Insights:** Utilize high-fidelity timeline graphs to visualize day-wise expenditure fluctuations and optimize your spending cadence.
-* **Privacy-Centric Architecture:** Experience a "Security-First" philosophy with cloud-syncing via Google Auth, ensuring no invasive SMS permissions or background monitoring.
+## ✨ Features
 
----
+- **Bank statement import (PDF):** **Transactions > More actions > Import bank statement** reads a savings or current account statement on your device (it is never uploaded), asks for the PDF password if there is one, and checks every row against the statement's running balance and its own totals. Rows that don't add up are flagged, rows already imported are skipped, and nothing is saved until you press Import. Built and tested for the HDFC layout; other banks open with a warning. Credit card statements and scanned PDFs aren't supported yet. Run `npm run test:statement` for the parser tests.
+- **Automatic capture:** a **Quick add** box in the sidebar turns "coffee 150 yesterday hdfc" into an entry in one step (with Undo and Edit), and categories are picked from your own history and a built-in merchant list. On Android, install the app and use **Share** on a bank SMS to send it to Kaasu. Optionally turn on **Settings > This device > Watch the clipboard** to be offered a one-tap add when you copy a bank message.
+- **Transactions:** income, expenses and **transfers**, with notes, tags, receipt photos, foreign-currency entries, search (description, tag, note, amount), filters, bulk edit/delete, **Undo after delete**, and recurring entries (daily / weekly / monthly) added automatically when due. A "Fill from a bank SMS" helper reads the amount, direction and merchant from a pasted message (on your device only).
+- **Accounts:** cash, bank, savings, credit card, investment and loan accounts with live balances, transfers between them, and a net worth chart.
+- **Custom categories:** add, rename (updates every transaction), pick an icon and colour.
+- **Budgets:** monthly limit per category, "safe to spend per day", and optional envelope rollover.
+- **Goals:** savings targets with progress, add/withdraw, and the monthly amount needed to hit a date.
+- **Bills:** due dates, repeats, overdue/due-soon status, "Mark paid" (logs the expense and moves the due date) and reminder notifications.
+- **Insights and reports:** month-on-month pace, projected month-end spend, fastest-growing category, savings rate, subscription detection, 6-month income vs expense and more.
+- **Multi-currency:** pick a base currency; log single transactions in another currency with an exchange rate.
+- **Privacy and safety:** optional PIN app lock with auto-lock, AES-256 encrypted backups, full backup/restore (JSON), and automatic backup to a folder (Chrome/Edge) that Drive, OneDrive, Dropbox or iCloud can sync across devices.
+- **Installable:** works as a PWA (offline after the first visit, install from the browser menu or Settings).
+- **Look and feel:** built with the [Astryx](https://github.com/meta/astryx) design system. Light and dark mode, five palettes, fully responsive down to phones.
+- **Keyboard:** press `A` anywhere to add a transaction.
 
-## 🛠️ Tech Stack
+## 🛠️ Tech stack
 
-* **Frontend:** React.js / Vite
-* **Styling:** Tailwind CSS (or your specific UI library)
-* **Backend/Auth:** Firebase / Supabase
-* **Charts:** Recharts / Chart.js
-* **Hosting:** Github and Netlify
+| Area | Choice |
+| --- | --- |
+| UI | React 19 + TypeScript, [Astryx](https://www.npmjs.com/package/@astryxdesign/core) components and themes |
+| Charts | Recharts, colored with Astryx data tokens (follows theme and light/dark) |
+| Storage | IndexedDB (`KaasuDB`) in the browser, no backend |
+| Export | jsPDF + autotable (PDF), SheetJS (CSV/XLSX) |
+| Build | Vite |
+| Desktop / mobile | Electron (Windows installer), Capacitor (Android) |
 
----
+## 🚀 Getting started
 
+```bash
+npm install
+npm run dev          # start the dev server
+npm run build:web    # type-check + production build into dist/
+npm run preview      # serve the production build locally
+npm start            # build and open in Electron
+npm run build        # build the Windows installer
+```
 
-## 🚀 Getting Started
+Requires Node 22+.
 
-To run this project locally, follow these steps:
+## 🗂️ Project layout
 
-1. **Clone the repository:**
-   ```bash
-   git clone [https://github.com/your-username/kaasu-premium.git](https://github.com/your-username/kaasu-premium.git)
+```
+src/
+  App.tsx              app shell, theme/palette, routing, global dialogs
+  pages/               Dashboard, Transactions, Accounts, Budgets, Goals, Bills, Reports, Settings
+  components/          dialogs, KPI card, range filter, transaction table/list
+  charts/              Recharts charts wired to Astryx data colors
+  lib/                 dates, money formatting, stats, IndexedDB, CSV/PDF, recurring rules
+  state/               data store and UI actions
+legacy/                the previous vanilla-JS version, kept for reference
+```
 
-# 💰 Kaasu Premium Expense Tracker
+## 🛡️ Privacy
 
-**Kaasu Premium** is a sleek, privacy-focused financial management tool designed to help you take control of your spending. Built for simplicity and speed, it allows you to track accounts, manage liabilities, and visualize your financial health in real-time.
+Kaasu sends no data anywhere. It never reads SMS on its own; the SMS helper, Quick add, Share and the optional clipboard watch only parse text you paste, share or copy. Everything is stored locally in your browser. Use **Settings > Backup** (optionally encrypted) or the automatic folder backup to keep copies. The PIN lock keeps people at your keyboard out, but it does not encrypt data stored in the browser.
 
-[🚀 Live Demo] (https://ajaykreigns.github.io/Kaasu-2.O-Premium-Expenses-Tracker/)
+Not built: shared/family wallets, live bank connections and true cloud accounts all need a server, which would break the local-only promise.
 
-[🚀 Live Demo] (https://kaasu-premium-expense-tracker.netlify.app/)
+## 🤝 Contributing
 
----
-
-## ✨ Key Features
-
-* **Multi-Account Tracking:** Manage Cash, Bank, and Credit Card accounts in one place.
-* **Liability Management:** Specialized tracking for credit cards and loans with automated balance updates.
-* **Visual Analytics:** Dynamic charts for monthly spending trends and category-wise breakdowns.
-* **Budgeting & Goals:** Set monthly limits and track your progress toward specific savings targets.
-* **CSV Import/Export:** Seamlessly migrate your data or keep local backups.
-* **Privacy First:** Cloud-synced via Google Auth without requiring invasive SMS permissions.
-
----
-
-## 🛠️ Tech Stack
-
-* **Frontend:** React.js / Vite
-* **Styling:** Tailwind CSS (or your specific UI library)
-* **Backend/Auth:** Firebase / Supabase
-* **Charts:** Recharts / Chart.js
-* **Hosting:** Netlify
-
----
-
-📸 Screenshots
-![Dashboard View](screenshots/dashboard.png)
-
-![budgets View](screenshots/budgets.png)
-
-![report View](screenshots/report.png)
-
-Transaction History
-🛡️ Privacy & Security
-Kaasu Premium does not read your SMS or personal messages. All data is securely stored and accessible only via your authenticated Google account.
-
-🤝 Contributing
-Contributions are welcome! Please open an issue or submit a pull request for any features or bug fixes.
-
----
+Issues and pull requests are welcome.
 
 ## 📄 License
 
-This project is specialized for premium financial tracking and is distributed under the **MIT License**.
-
-For more details, please see the [official LICENSE file] (https://github.com/AjayKreigns/Kaasu-2.O-Premium-Expenses-Tracker/blob/main/LICENSE)
+MIT. See [LICENSE](LICENSE).

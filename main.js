@@ -5,8 +5,8 @@ function createWindow() {
     const win = new BrowserWindow({
         width: 1200,
         height: 800,
-        minWidth: 900,
-        minHeight: 600,
+        minWidth: 360,
+        minHeight: 560,
         title: "Kaasu - Expense Tracker",
         autoHideMenuBar: true,
         icon: path.join(__dirname, 'logo.png'),
@@ -16,7 +16,8 @@ function createWindow() {
         }
     });
 
-    win.loadFile('index.html');
+    // The React app is built to dist/ (npm run build:web)
+    win.loadFile(path.join(__dirname, 'dist', 'index.html'));
 }
 
 app.whenReady().then(() => {
