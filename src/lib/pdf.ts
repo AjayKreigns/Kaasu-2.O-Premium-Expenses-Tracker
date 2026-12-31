@@ -1,5 +1,5 @@
 import type {Transaction} from './types';
-import {formatDate} from './dates';
+import {formatDate, formatTime} from './dates';
 import {formatPDFMoney} from './format';
 import {calculateTotals} from './stats';
 
@@ -84,7 +84,7 @@ export async function downloadPDF({transactions, periodLabel, filters, logoUrl =
   autoTable(doc, {
     head: [['Date', 'Description', 'Category', 'Type', 'Amount']],
     body: transactions.map(t => [
-      formatDate(t.date),
+      t.time ? `${formatDate(t.date)} ${formatTime(t.time)}` : formatDate(t.date),
       t.desc,
       t.category,
       t.type === 'income' ? 'INCOME' : t.type === 'transfer' ? 'TRANSFER' : 'EXPENSE',

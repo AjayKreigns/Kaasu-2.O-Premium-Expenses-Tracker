@@ -19,6 +19,7 @@ import {
   Cog6ToothIcon,
   FlagIcon,
   HomeIcon,
+  PresentationChartLineIcon,
   MoonIcon,
   PlusIcon,
   RocketLaunchIcon,
@@ -44,12 +45,13 @@ const Reports = lazy(() => import('./pages/Reports').then(m => ({default: m.Repo
 const Accounts = lazy(() => import('./pages/Accounts').then(m => ({default: m.Accounts})));
 const Budgets = lazy(() => import('./pages/Budgets').then(m => ({default: m.Budgets})));
 const Goals = lazy(() => import('./pages/Goals').then(m => ({default: m.Goals})));
+const Investments = lazy(() => import('./pages/Investments').then(m => ({default: m.Investments})));
 const Bills = lazy(() => import('./pages/Bills').then(m => ({default: m.Bills})));
 const Settings = lazy(() => import('./pages/Settings').then(m => ({default: m.Settings})));
 
 type ThemeSlug = keyof typeof themes;
 type Mode = 'light' | 'dark';
-type PageId = 'dashboard' | 'transactions' | 'reports' | 'accounts' | 'budget' | 'goals' | 'bills' | 'settings';
+type PageId = 'dashboard' | 'transactions' | 'reports' | 'accounts' | 'budget' | 'goals' | 'investments' | 'bills' | 'settings';
 
 const GROUPS: {title: string; pages: {id: PageId; label: string; icon: typeof HomeIcon}[]}[] = [
   {
@@ -66,6 +68,7 @@ const GROUPS: {title: string; pages: {id: PageId; label: string; icon: typeof Ho
       {id: 'accounts', label: 'Accounts', icon: BuildingLibraryIcon},
       {id: 'budget', label: 'Budgets', icon: FlagIcon},
       {id: 'goals', label: 'Goals', icon: RocketLaunchIcon},
+      {id: 'investments', label: 'Investments', icon: PresentationChartLineIcon},
       {id: 'bills', label: 'Bills', icon: BellAlertIcon},
     ],
   },
@@ -80,6 +83,7 @@ const VIEWS: Record<PageId, ComponentType> = {
   accounts: Accounts,
   budget: Budgets,
   goals: Goals,
+  investments: Investments,
   bills: Bills,
   settings: Settings,
 };
@@ -99,7 +103,8 @@ const PALETTES: {value: ThemeSlug; label: string}[] = [
 ];
 
 const readPage = (): PageId => {
-  const id = window.location.hash.replace(/^#\/?/, '') as PageId;
+  // '#/investments/12' is still the Investments page; the page reads the rest itself
+  const id = window.location.hash.replace(/^#\/?/, '').split('/')[0] as PageId;
   return PAGES.some(p => p.id === id) ? id : 'dashboard';
 };
 
@@ -204,29 +209,30 @@ function Shell({slug, onSlug, mode, onMode}: ShellProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [openTransaction, locked]);
 
-  // Memoised so a page change or a store update only rebuilds what actually changed.
+  // The sidebar is built from separately memoised parts. Changing page only changes which nav item is
+  // selected; the header, the Add button, the quick-add box and the palette picker keep the same elements,
+  // so React skips them instead of rendering them again on every tab switch.
+  const navHeader = useMemo(() => <SideNavHeading heading="Kaasu" subheading="Expense tracker" icon={<Avatar name="Kaasu" src="./logo.png" size="md" />} headingHref="#/dashboard" />, []);
+  const navTop = useMemo(
+    () => (
+      <VStack gap={2}>
+        <Button label="Add transaction" variant="primary" width="100%" icon={<Icon icon={PlusIcon} />} onClick={() => openTransaction()} />
+        <QuickAddBar />
+      </VStack>
+    ),
+    [openTransaction],
+  );
+  const navFooter = useMemo(
+    () => (
+      <VStack gap={3} padding={3}>
+        <Selector label="Palette" size="sm" value={slug} options={PALETTES} onChange={v => v && onSlug(v as ThemeSlug)} placement="above" />
+        <Switch size="sm" label="Dark mode" labelIcon={MoonIcon} labelPosition="start" labelSpacing="spread" value={mode === 'dark'} onChange={on => onMode(on ? 'dark' : 'light')} />
+      </VStack>
+    ),
+    [slug, mode, onSlug, onMode],
+  );
   const sideNav = useMemo(() => (
-    <SideNav
-      header={<SideNavHeading heading="Kaasu" subheading="Expense tracker" icon={<Avatar name="Kaasu" src="./logo.png" size="md" />} headingHref="#/dashboard" />}
-      topContent={
-        <VStack gap={2}>
-          <Button label="Add transaction" variant="primary" width="100%" icon={<Icon icon={PlusIcon} />} onClick={() => openTransaction()} />
-          <QuickAddBar />
-        </VStack>
-      }
-      footer={
-        <VStack gap={3} padding={3}>
-          <Selector
-            label="Palette"
-            size="sm"
-            value={slug}
-            options={PALETTES}
-            onChange={v => v && onSlug(v as ThemeSlug)}
-            placement="above"
-          />
-          <Switch size="sm" label="Dark mode" labelIcon={MoonIcon} labelPosition="start" labelSpacing="spread" value={mode === 'dark'} onChange={on => onMode(on ? 'dark' : 'light')} />
-        </VStack>
-      }>
+    <SideNav header={navHeader} topContent={navTop} footer={navFooter}>
       {GROUPS.map(g => (
         <SideNavSection key={g.title} title={g.title}>
           {g.pages.map(p => (
@@ -235,7 +241,7 @@ function Shell({slug, onSlug, mode, onMode}: ShellProps) {
         </SideNavSection>
       ))}
     </SideNav>
-  ), [page, slug, mode, onSlug, onMode, openTransaction]);
+  ), [page, navHeader, navTop, navFooter]);
 
   const content = useMemo(() => {
     const View = VIEWS[page];    if (error) {

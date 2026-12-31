@@ -1,4 +1,4 @@
-import {Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode} from 'react';
 import {StackItem, VStack} from '@astryxdesign/core/Layout';
 import {useAnimator} from '@astryxdesign/core/hooks';
 
@@ -8,6 +8,8 @@ export const prefersReducedMotion = () => typeof window !== 'undefined' && windo
 /** Pause between neighbours in a staggered entrance, in milliseconds. */
 const STAGGER_MS = 30;
 const MAX_STAGGERED = 4;
+/** Blocks past this many are usually below the fold, so they just appear: each animated block costs a style recalculation. */
+const MAX_ANIMATED = 6;
 
 /**
  * Fades and lifts its content in when it mounts. `index` staggers neighbours so a page builds up
@@ -33,15 +35,25 @@ export function Reveal({children, index = 0}: {children: ReactNode; index?: numb
   );
 }
 
+/** Children as a flat list: a fragment counts as its contents, not as one block. */
+const flatten = (nodes: ReactNode): ReactNode[] =>
+  Children.toArray(nodes).flatMap(n => (isValidElement(n) && n.type === Fragment ? flatten((n as ReactElement<{children?: ReactNode}>).props.children) : [n]));
+
 /** Reveal each child in turn. */
 export function RevealStack({children}: {children: ReactNode}) {
   return (
     <>
-      {Children.toArray(children).map((child, i) => (
-        <Reveal key={i} index={i}>
-          {child}
-        </Reveal>
-      ))}
+      {flatten(children).map((child, i) =>
+        i < MAX_ANIMATED ? (
+          <Reveal key={i} index={i}>
+            {child}
+          </Reveal>
+        ) : (
+          <VStack key={i} gap={0}>
+            {child}
+          </VStack>
+        ),
+      )}
     </>
   );
 }

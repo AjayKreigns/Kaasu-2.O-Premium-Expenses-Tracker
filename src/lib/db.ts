@@ -1,11 +1,11 @@
-import type {Account, Bill, Budgets, Category, FlowType, Goal, Transaction} from './types';
+import type {Account, Bill, Budgets, Category, FlowType, Goal, Investment, Transaction} from './types';
 import {SAMPLE_TAG, type SampleBundle, type SampleManifest} from './sample';
 import {EXPENSE_CATEGORIES, INCOME_CATEGORIES, categoryKey, defaultCategories} from './types';
 
 // Same database name as the original Kaasu so existing user data keeps working.
-// v3 adds categories, accounts, goals, bills and a small meta store; old stores are untouched.
+// v3 adds categories, accounts, goals, bills and a small meta store; v4 adds investments. Old stores are untouched.
 const DB_NAME = 'KaasuDB';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export interface DataSnapshot {
   transactions: Transaction[];
@@ -14,9 +14,10 @@ export interface DataSnapshot {
   accounts: Account[];
   goals: Goal[];
   bills: Bill[];
+  investments: Investment[];
 }
 
-type StoreName = 'expenses' | 'budgets' | 'categories' | 'accounts' | 'goals' | 'bills' | 'meta';
+type StoreName = 'expenses' | 'budgets' | 'categories' | 'accounts' | 'goals' | 'bills' | 'investments' | 'meta';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -37,6 +38,7 @@ export function openDB(): Promise<IDBDatabase> {
         make('accounts', {keyPath: 'id', autoIncrement: true});
         make('goals', {keyPath: 'id', autoIncrement: true});
         make('bills', {keyPath: 'id', autoIncrement: true});
+        make('investments', {keyPath: 'id', autoIncrement: true});
         make('meta', {keyPath: 'key'});
       };
     });
@@ -114,28 +116,34 @@ async function bootstrap(): Promise<void> {
   await done(tx);
 }
 
-export async function loadAll(): Promise<DataSnapshot> {
-  await bootstrap();
+/**
+ * Read everything. The bootstrap option (on by default) first repairs and migrates the data, which scans every transaction in a
+ * write transaction: needed at startup and after bulk changes, wasted after an ordinary single edit.
+ */
+export async function loadAll({bootstrap: repair = true}: {bootstrap?: boolean} = {}): Promise<DataSnapshot> {
+  if (repair) await bootstrap();
   const db = await openDB();
-  const names = ['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills'] as const;
+  const names = ['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills', 'investments'] as const;
   const tx = db.transaction([...names], 'readonly');
-  const [rawTx, rawBudgets, categories, accounts, goals, bills] = await Promise.all([
+  const [rawTx, rawBudgets, categories, accounts, goals, bills, investments] = await Promise.all([
     request<Transaction[]>(tx.objectStore('expenses').getAll()),
     request<{category: string; amount: number}[]>(tx.objectStore('budgets').getAll()),
     request<Category[]>(tx.objectStore('categories').getAll()),
     request<Account[]>(tx.objectStore('accounts').getAll()),
     request<Goal[]>(tx.objectStore('goals').getAll()),
     request<Bill[]>(tx.objectStore('bills').getAll()),
+    request<Investment[]>(tx.objectStore('investments').getAll()),
   ]);
 
-  // Newest first; id as tiebreaker keeps same-day entries in a stable order
-  const transactions = rawTx.sort((a, b) => b.date.localeCompare(a.date) || (b.id ?? 0) - (a.id ?? 0));
+  // Newest first: by date, then by time of day (entries without a time sort last within their day), then id
+  const transactions = rawTx.sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '') || (b.id ?? 0) - (a.id ?? 0));
   const budgets: Budgets = {};
   categories.filter(c => c.kind === 'expense').forEach(c => (budgets[c.name] = 0));
   rawBudgets.forEach(b => (budgets[b.category] = b.amount));
 
   categories.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
-  return {transactions, budgets, categories, accounts, goals, bills};
+  investments.sort((a, b) => b.currentValue - a.currentValue);
+  return {transactions, budgets, categories, accounts, goals, bills, investments};
 }
 
 // ---------- transactions ----------
@@ -220,7 +228,7 @@ export async function saveBudgets(budgets: Budgets): Promise<void> {
 
 // ---------- accounts / goals / bills / categories ----------
 
-type Keyed = 'accounts' | 'goals' | 'bills' | 'categories';
+type Keyed = 'accounts' | 'goals' | 'bills' | 'categories' | 'investments';
 
 export async function putItem<T>(store: Keyed, value: T): Promise<void> {
   const db = await openDB();
@@ -301,7 +309,7 @@ export async function readSnapshot(): Promise<DataSnapshot> {
 /** Replace the whole database with a snapshot, ids kept so references between records survive. */
 export async function restoreSnapshot(s: DataSnapshot): Promise<void> {
   const db = await openDB();
-  const names = ['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills'] as const;
+  const names = ['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills', 'investments'] as const;
   const tx = db.transaction([...names], 'readwrite');
   names.forEach(n => tx.objectStore(n).clear());
   s.transactions.forEach(t => tx.objectStore('expenses').put(t));
@@ -310,6 +318,7 @@ export async function restoreSnapshot(s: DataSnapshot): Promise<void> {
   s.accounts.forEach(a => tx.objectStore('accounts').put(a));
   s.goals.forEach(g => tx.objectStore('goals').put(g));
   s.bills.forEach(b => tx.objectStore('bills').put(b));
+  (s.investments ?? []).forEach(i => tx.objectStore('investments').put(i));
   await done(tx);
 }
 
@@ -342,9 +351,10 @@ export const getSampleManifest = () => getMeta<SampleManifest>(SAMPLE_META);
  */
 export async function addSampleData(bundle: SampleBundle): Promise<SampleManifest> {
   const db = await openDB();
-  const tx = db.transaction(['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills', 'meta'], 'readwrite');
+  const tx = db.transaction(['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills', 'investments', 'meta'], 'readwrite');
   const accounts = tx.objectStore('accounts');
-  const manifest: SampleManifest = {accountIds: [], goalIds: [], billIds: [], categoryKeys: [], budgetKeys: []};
+  const investmentIds: number[] = [];
+  const manifest: SampleManifest = {accountIds: [], goalIds: [], billIds: [], investmentIds, categoryKeys: [], budgetKeys: []};
 
   const accountIds: number[] = [];
   for (const a of bundle.accounts) {
@@ -370,6 +380,7 @@ export async function addSampleData(bundle: SampleBundle): Promise<SampleManifes
   }
 
   for (const g of bundle.goals) manifest.goalIds.push((await request(tx.objectStore('goals').add(g))) as number);
+  for (const i of bundle.investments) investmentIds.push((await request(tx.objectStore('investments').add(i))) as number);
   for (const {account, ...b} of bundle.bills) {
     manifest.billIds.push((await request(tx.objectStore('bills').add({...b, accountId: accountIds[account]} satisfies Bill))) as number);
   }
@@ -387,7 +398,7 @@ export async function addSampleData(bundle: SampleBundle): Promise<SampleManifes
 /** Delete exactly what addSampleData created: tagged transactions, its accounts, goals, bills, categories and budgets. */
 export async function removeSampleData(manifest: SampleManifest): Promise<void> {
   const db = await openDB();
-  const tx = db.transaction(['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills', 'meta'], 'readwrite');
+  const tx = db.transaction(['expenses', 'budgets', 'categories', 'accounts', 'goals', 'bills', 'investments', 'meta'], 'readwrite');
   const expenses = tx.objectStore('expenses');
   for (const t of await request<Transaction[]>(expenses.getAll())) {
     const onSampleAccount = manifest.accountIds.includes(t.accountId ?? -1) || manifest.accountIds.includes(t.toAccountId ?? -1);
@@ -396,6 +407,8 @@ export async function removeSampleData(manifest: SampleManifest): Promise<void> 
   manifest.accountIds.forEach(id => tx.objectStore('accounts').delete(id));
   manifest.goalIds.forEach(id => tx.objectStore('goals').delete(id));
   manifest.billIds.forEach(id => tx.objectStore('bills').delete(id));
+  // Sample data saved before investments existed has no investmentIds
+  (manifest.investmentIds ?? []).forEach(id => tx.objectStore('investments').delete(id));
   manifest.budgetKeys.forEach(k => tx.objectStore('budgets').delete(k));
   // Keep a category if something real still uses it
   const left = await request<Transaction[]>(expenses.getAll());

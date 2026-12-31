@@ -7,7 +7,7 @@ import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {Icon} from '@astryxdesign/core/Icon';
 import {HStack, VStack} from '@astryxdesign/core/Layout';
 import {List, ListItem} from '@astryxdesign/core/List';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {RowMenu} from '../components/RowMenu';
 import {Selector} from '@astryxdesign/core/Selector';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Switch} from '@astryxdesign/core/Switch';
@@ -90,7 +90,7 @@ function CategoriesSection() {
             key={c.key}
             label={`${c.icon}  ${c.name}`}
             endContent={
-              <MoreMenu
+              <RowMenu
                 size="sm"
                 label={`Actions for ${c.name}`}
                 items={[
@@ -261,7 +261,7 @@ function BackupSection() {
       const backup = isEncrypted(parsed) ? validateBackup(await decryptBackup(parsed, restorePw)) : parsed;
       confirm.show({
         title: 'Replace everything with this backup?',
-        description: `It holds ${backup.data.transactions.length} transactions, ${backup.data.accounts.length} accounts, ${backup.data.goals.length} goals and ${backup.data.bills.length} bills${backup.exportedAt ? `, saved ${formatDate(backup.exportedAt.slice(0, 10))}` : ''}. Your current data will be overwritten.`,
+        description: `It holds ${backup.data.transactions.length} transactions, ${backup.data.accounts.length} accounts, ${backup.data.goals.length} goals, ${backup.data.bills.length} bills and ${backup.data.investments.length} investments${backup.exportedAt ? `, saved ${formatDate(backup.exportedAt.slice(0, 10))}` : ''}. Your current data will be overwritten.`,
         actionLabel: 'Restore',
         onAction: async () => {
           confirm.hide();

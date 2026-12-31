@@ -9,6 +9,7 @@ import {formatMoney} from '../lib/format';
 import {suggestCategory} from '../lib/categorize';
 import {parseQuickEntry, type QuickEntry} from '../lib/quickadd';
 import type {Transaction} from '../lib/types';
+import {nowTime, todayISO} from '../lib/dates';
 
 const LAST_ACCOUNT = 'kaasu_last_account';
 
@@ -49,7 +50,7 @@ export function useCapture() {
         return;
       }
 
-      const payload: Transaction = {type: entry.type, amount: entry.amount, desc: entry.desc, category, date: entry.date, accountId, recurring: 'none'};
+      const payload: Transaction = {type: entry.type, amount: entry.amount, desc: entry.desc, category, date: entry.date, ...(entry.date === todayISO() ? {time: nowTime()} : {}), accountId, recurring: 'none'};
       const saved = await create(payload);
       const id = saved.id;
       showToast({

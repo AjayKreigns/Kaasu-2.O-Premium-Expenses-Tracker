@@ -1,4 +1,4 @@
-import type {Account, AccountKind, Bill, Budgets, Category, Goal, Transaction} from './types';
+import type {Account, AccountKind, Bill, Budgets, Category, Goal, Investment, Transaction} from './types';
 import {categoryKey} from './types';
 import {toLocalISO} from './dates';
 
@@ -10,6 +10,8 @@ export interface SampleManifest {
   accountIds: number[];
   goalIds: number[];
   billIds: number[];
+  /** Missing in sample data that was loaded before investments existed */
+  investmentIds?: number[];
   categoryKeys: string[];
   budgetKeys: string[];
 }
@@ -23,6 +25,7 @@ export interface SampleBundle {
   budgets: Budgets;
   goals: Goal[];
   bills: SampleBill[];
+  investments: Investment[];
   transactions: SampleTx[];
 }
 
@@ -74,6 +77,8 @@ const incomeCat = (name: string, icon: string, color: number): Category => ({key
 export function buildSample(now = new Date()): SampleBundle {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const rand = rng(42);
+  // Times come from their own generator so adding them never changes the amounts above
+  const timeRand = rng(7);
   const between = (lo: number, hi: number) => Math.round((lo + rand() * (hi - lo)) / 10) * 10;
   const pick = <T,>(items: T[]) => items[Math.floor(rand() * items.length)];
 
@@ -110,7 +115,12 @@ export function buildSample(now = new Date()): SampleBundle {
   const tx: SampleTx[] = [];
   const add = (monthsAgo: number, day: number, t: Omit<SampleTx, 'date'>) => {
     const date = on(monthsAgo, day);
-    if (date) tx.push({...t, date, tags: [...(t.tags ?? []), SAMPLE_TAG]});
+    if (!date) return;
+    const salary = t.category === 'Salary';
+    const hour = salary ? 9 : t.type === 'transfer' ? 10 + Math.floor(timeRand() * 4) : 8 + Math.floor(timeRand() * 14);
+    const minute = salary ? 30 : Math.floor(timeRand() * 12) * 5;
+    const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    tx.push({...t, date, time: t.time ?? time, tags: [...(t.tags ?? []), SAMPLE_TAG]});
   };
 
   for (let m = 5; m >= 0; m--) {
@@ -253,5 +263,88 @@ export function buildSample(now = new Date()): SampleBundle {
     {name: 'Gym joining fee', amount: 3500, category: 'Health', account: HDFC, due: inDays(-12), repeat: 'none', remindDays: 2, isPaid: true, lastPaid: inDays(-12)},
   ];
 
-  return {accounts, categories, budgets, goals, bills, transactions: tx};
+  const investments: Investment[] = [
+    {
+      name: 'Nifty 50 index fund',
+      kind: 'mutual_fund',
+      invested: 120000,
+      currentValue: 139400,
+      units: 812.5,
+      startDate: on(5, 4) ?? inDays(-150),
+      notes: 'Monthly SIP of 20,000, started in the first month of the sample',
+      updatedAt: inDays(-2),
+      history: [
+        {date: on(5, 28) ?? inDays(-150), value: 20600, invested: 20000},
+        {date: on(4, 28) ?? inDays(-120), value: 42100, invested: 40000},
+        {date: on(3, 28) ?? inDays(-90), value: 60800, invested: 60000},
+        {date: on(2, 28) ?? inDays(-60), value: 78200, invested: 80000},
+        {date: on(1, 28) ?? inDays(-30), value: 103500, invested: 100000},
+        {date: inDays(-2), value: 139400, invested: 120000},
+      ],
+    },
+    {
+      name: 'Reliance Industries',
+      kind: 'stocks',
+      invested: 48000,
+      currentValue: 44100,
+      units: 16,
+      startDate: on(4, 9) ?? inDays(-120),
+      updatedAt: inDays(-1),
+      history: [
+        {date: on(4, 9) ?? inDays(-120), value: 48000, invested: 48000},
+        {date: on(3, 9) ?? inDays(-90), value: 49300, invested: 48000},
+        {date: on(2, 9) ?? inDays(-60), value: 50200, invested: 48000},
+        {date: on(1, 9) ?? inDays(-30), value: 46800, invested: 48000},
+        {date: inDays(-1), value: 44100, invested: 48000},
+      ],
+    },
+    {
+      name: 'HDFC fixed deposit',
+      kind: 'fd',
+      invested: 200000,
+      currentValue: 208600,
+      startDate: on(5, 12) ?? inDays(-150),
+      maturityDate: inDays(580),
+      notes: '7.1% a year, interest paid at maturity',
+      updatedAt: inDays(-10),
+      history: [
+        {date: on(5, 12) ?? inDays(-150), value: 200000, invested: 200000},
+        {date: on(3, 12) ?? inDays(-90), value: 203500, invested: 200000},
+        {date: on(1, 12) ?? inDays(-30), value: 207100, invested: 200000},
+        {date: inDays(-10), value: 208600, invested: 200000},
+      ],
+    },
+    {
+      name: 'Sovereign gold bond',
+      kind: 'gold',
+      invested: 62000,
+      currentValue: 71350,
+      units: 10,
+      startDate: on(5, 20) ?? inDays(-140),
+      maturityDate: inDays(2400),
+      notes: '10 grams',
+      updatedAt: inDays(-4),
+      history: [
+        {date: on(5, 20) ?? inDays(-140), value: 62000, invested: 62000},
+        {date: on(3, 20) ?? inDays(-80), value: 66400, invested: 62000},
+        {date: on(1, 20) ?? inDays(-20), value: 69900, invested: 62000},
+        {date: inDays(-4), value: 71350, invested: 62000},
+      ],
+    },
+    {
+      name: 'PPF account',
+      kind: 'retirement',
+      invested: 90000,
+      currentValue: 96300,
+      startDate: on(5, 2) ?? inDays(-150),
+      updatedAt: inDays(-20),
+      history: [
+        {date: on(5, 2) ?? inDays(-150), value: 90000, invested: 90000},
+        {date: on(3, 2) ?? inDays(-90), value: 93100, invested: 90000},
+        {date: inDays(-20), value: 96300, invested: 90000},
+      ],
+    },
+  ];
+
+  return {accounts, categories, budgets, goals, bills, investments, transactions: tx};
 }

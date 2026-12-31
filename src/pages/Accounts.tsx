@@ -8,7 +8,7 @@ import {IconButton} from '@astryxdesign/core/IconButton';
 import {HStack, VStack} from '@astryxdesign/core/Layout';
 import {Heading, Text} from '@astryxdesign/core/Text';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {RowMenu} from '../components/RowMenu';
 import {useImperativeAlertDialog} from '@astryxdesign/core/AlertDialog';
 import {useToast} from '@astryxdesign/core/Toast';
 import {
@@ -103,7 +103,7 @@ export function Accounts() {
                 {a.name}
               </Heading>
             </HStack>
-            <MoreMenu size="sm" label={`Actions for ${a.name}`} items={items} />
+            <RowMenu size="sm" label={`Actions for ${a.name}`} items={items} />
           </HStack>
           <Text type="large" size="2xl" weight="bold" hasTabularNumbers textWrap="nowrap">
             {formatSigned(bal)}

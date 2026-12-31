@@ -5,6 +5,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -143,6 +145,47 @@ export function NetWorthChart({data, height = 240}: {data: {label: string; value
         <Tooltip content={<ChartTooltip />} cursor={{stroke: GRID_COLOR}} />
         <Area type="monotone" dataKey="value" name="Net worth" stroke={SERIES[0]} strokeWidth={2} fill="url(#kaasu-networth)" {...DRAW_IN} />
       </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** One holding over time: what it was worth against what had been put in. */
+export function InvestmentValueChart({data, height = 220}: {data: {label: string; value: number; invested: number}[]; height?: number}) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <ComposedChart data={data} margin={MARGIN}>
+        <defs>
+          <linearGradient id="kaasu-holding" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={SERIES[0]} stopOpacity={0.35} />
+            <stop offset="95%" stopColor={SERIES[0]} stopOpacity={0.02} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid vertical={false} stroke={GRID_COLOR} />
+        <XAxis padding={{left: 8, right: 16}} dataKey="label" tick={AXIS_TICK} axisLine={false} tickLine={false} minTickGap={24} />
+        <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} width={56} tickFormatter={formatCompact} domain={[(min: number) => Math.max(0, Math.floor(min * 0.92)), (max: number) => Math.ceil(max * 1.04)]} />
+        <Tooltip content={<ChartTooltip />} cursor={{stroke: GRID_COLOR}} />
+        <Area type="monotone" dataKey="value" name="Value" stroke={SERIES[0]} strokeWidth={2} fill="url(#kaasu-holding)" {...DRAW_IN} />
+        <Line type="stepAfter" dataKey="invested" name="Invested" stroke={SERIES[1]} strokeWidth={2} strokeDasharray="5 4" dot={false} {...DRAW_IN} />
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** Return in percent at each value update: green above zero, red below. */
+export function ReturnChart({data, height = 180}: {data: {label: string; returnPct: number}[]; height?: number}) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={MARGIN}>
+        <CartesianGrid vertical={false} stroke={GRID_COLOR} />
+        <XAxis padding={{left: 8, right: 8}} dataKey="label" tick={AXIS_TICK} axisLine={false} tickLine={false} minTickGap={24} />
+        <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} width={44} tickFormatter={(v: number) => `${Math.round(v)}%`} />
+        <Tooltip content={<ChartTooltip />} cursor={{fill: 'transparent'}} />
+        <Bar dataKey="returnPct" name="Return %" radius={[4, 4, 0, 0]} maxBarSize={36} {...DRAW_IN}>
+          {data.map((p, idx) => (
+            <Cell key={idx} fill={p.returnPct >= 0 ? INCOME_COLOR : EXPENSE_COLOR} />
+          ))}
+        </Bar>
+      </BarChart>
     </ResponsiveContainer>
   );
 }

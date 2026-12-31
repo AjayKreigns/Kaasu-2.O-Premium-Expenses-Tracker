@@ -19,6 +19,24 @@ export function toLocalISO(date: Date): string {
 
 export const todayISO = () => toLocalISO(new Date());
 
+/** Current local time as HH:mm (24-hour). */
+export const nowTime = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** 'HH:mm' -> '2:45 pm'. Anything that is not a time gives ''. */
+export function formatTime(value?: string): string {
+  const m = value ? /^(\d{1,2}):(\d{2})/.exec(value) : null;
+  if (!m) return '';
+  const h = Number(m[1]);
+  if (h > 23 || Number(m[2]) > 59) return '';
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+/** Date with its time when there is one: '12/03/2026 · 2:45 pm'. */
+export const formatDateTime = (date: string, time?: string) => {
+  const t = formatTime(time);
+  return t ? `${formatDate(date)} · ${t}` : formatDate(date);
+};
+
 export function formatDate(value: string | Date): string {
   const d = parseLocalDate(value);
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;

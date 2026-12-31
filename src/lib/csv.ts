@@ -2,7 +2,7 @@ import type {Account, Recurrence, Transaction} from './types';
 import {parseLocalDate, toLocalISO} from './dates';
 
 export function exportCSV(expenses: Transaction[], accounts: Account[] = []): void {
-  const headers = ['ID', 'Type', 'Amount', 'Description', 'Category', 'Date', 'Recurring', 'Account', 'To account', 'Notes', 'Tags'];
+  const headers = ['ID', 'Type', 'Amount', 'Description', 'Category', 'Date', 'Recurring', 'Account', 'To account', 'Notes', 'Tags', 'Time'];
   const quote = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
   const name = (id?: number) => accounts.find(a => a.id === id)?.name ?? '';
   const rows = expenses.map(e => [
@@ -17,6 +17,7 @@ export function exportCSV(expenses: Transaction[], accounts: Account[] = []): vo
     quote(name(e.toAccountId)),
     quote(e.notes ?? ''),
     quote((e.tags ?? []).join(' ')),
+    e.time ?? '',
   ]);
   const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
 
@@ -63,7 +64,7 @@ export async function parseImportFile(buffer: ArrayBuffer, accounts: Account[] =
   const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {header: 1, raw: true});
   if (rows.length < 2) throw new Error('Empty or invalid file');
 
-  // Columns: ID, Type, Amount, Description, Category, Date, [Recurring, Account, To account, Notes, Tags]
+  // Columns: ID, Type, Amount, Description, Category, Date, [Recurring, Account, To account, Notes, Tags, Time]
   const byName = new Map(accounts.map(a => [a.name.trim().toLowerCase(), a.id]));
   const lookup = (cell: unknown) => byName.get(String(cell ?? '').trim().toLowerCase());
   const valid: Transaction[] = [];
@@ -90,12 +91,15 @@ export async function parseImportFile(buffer: ArrayBuffer, accounts: Account[] =
       .map(x => x.trim().toLowerCase())
       .filter(Boolean);
     const rec = String(row[6] ?? 'none').toLowerCase().trim();
+    const timeCell = /^(\d{1,2}):(\d{2})/.exec(String(row[11] ?? '').trim());
+    const time = timeCell && Number(timeCell[1]) < 24 && Number(timeCell[2]) < 60 ? `${timeCell[1].padStart(2, '0')}:${timeCell[2]}` : undefined;
     valid.push({
       type,
       amount,
       desc: String(row[3] ?? '').trim() || 'N/A',
       category: type === 'transfer' ? 'Transfer' : String(row[4] ?? '').trim() || 'Other',
       date,
+      ...(time ? {time} : {}),
       ...(accountId != null ? {accountId} : {}),
       ...(type === 'transfer' ? {toAccountId} : {}),
       ...(notes ? {notes} : {}),

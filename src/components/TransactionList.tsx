@@ -14,13 +14,13 @@ import {Text} from '@astryxdesign/core/Text';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {RowMenu} from './RowMenu';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {ArrowPathIcon, BanknotesIcon, PaperClipIcon, PencilSquareIcon, TrashIcon} from '@heroicons/react/24/outline';
 import type {Transaction} from '../lib/types';
 import {categoryKey} from '../lib/types';
-import {formatDate} from '../lib/dates';
+import {formatDate, formatDateTime, formatTime} from '../lib/dates';
 import {formatMoney, formatMoneyIn} from '../lib/format';
 import {useStore} from '../state/store';
 
@@ -91,12 +91,12 @@ export function TransactionList({rows, onEdit, onDelete, emptyTitle = 'No transa
           <ListItem
             key={t.id}
             label={title(t)}
-            description={`${formatDate(t.date)} · ${subtitle(t)}`}
+            description={`${formatDateTime(t.date, t.time)} · ${subtitle(t)}`}
             endContent={
               <HStack gap={1} vAlign="center">
                 <Amount t={t} />
                 {hasActions && t.id != null ? (
-                  <MoreMenu
+                  <RowMenu
                     size="sm"
                     label={`Actions for ${t.desc}`}
                     items={[
@@ -138,9 +138,16 @@ export function TransactionList({rows, onEdit, onDelete, emptyTitle = 'No transa
       header: 'Date',
       width: pixel(120),
       renderCell: t => (
-        <Text color="secondary" hasTabularNumbers>
-          {formatDate(t.date)}
-        </Text>
+        <VStack gap={0.5}>
+          <Text color="secondary" hasTabularNumbers>
+            {formatDate(t.date)}
+          </Text>
+          {t.time ? (
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {formatTime(t.time)}
+            </Text>
+          ) : null}
+        </VStack>
       ),
     },
     ...(hideType

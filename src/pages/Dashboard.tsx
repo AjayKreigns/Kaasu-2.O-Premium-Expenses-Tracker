@@ -11,6 +11,7 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {Badge} from '@astryxdesign/core/Badge';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Banner} from '@astryxdesign/core/Banner';
+import {MultiSelector} from '@astryxdesign/core/MultiSelector';
 import {
   ArrowTrendingUpIcon,
   BanknotesIcon,
@@ -32,7 +33,7 @@ import {SplitGrid} from '../components/SplitGrid';
 import {SERIES_BADGE} from '../charts/shared';
 import {useStore} from '../state/store';
 import {useUI} from '../state/ui';
-import type {DateRange} from '../lib/types';
+import {categoryKey, type DateRange} from '../lib/types';
 import {filterByRange} from '../lib/dates';
 import {formatMoney, formatSigned} from '../lib/format';
 import {budgetRows, calculateTotals, dailyTrend, expenseByCategory, monthlyComparison} from '../lib/stats';
@@ -44,19 +45,38 @@ export function Dashboard() {
   const {expenses, budgets, categories: allCategories, bills, goals} = useStore();
   const {openTransaction} = useUI();
   const [range, setRange] = useState<DateRange>({key: 'current_month'});
+  /** Chosen categories as category keys; empty means every category */
+  const [picked, setPicked] = useState<string[]>([]);
 
-  const data = useMemo(() => filterByRange(expenses, range), [expenses, range]);
+  const categoryOptions = useMemo(() => {
+    const section = (kind: 'expense' | 'income', title: string) => ({
+      type: 'section' as const,
+      title,
+      options: allCategories.filter(c => c.kind === kind).map(c => ({value: c.key, label: `${c.icon} ${c.name}`})),
+    });
+    return [section('expense', 'Spending'), section('income', 'Income')].filter(s => s.options.length > 0);
+  }, [allCategories]);
+  // Drop picks whose category no longer exists (deleted or renamed elsewhere)
+  const activePicks = useMemo(() => picked.filter(k => allCategories.some(c => c.key === k)), [picked, allCategories]);
+  const filtered = activePicks.length > 0;
+  const scoped = useMemo(
+    () => (filtered ? expenses.filter(t => t.type !== 'transfer' && activePicks.includes(categoryKey(t.type, t.category))) : expenses),
+    [expenses, activePicks, filtered],
+  );
+  const pickedExpenseNames = useMemo(() => allCategories.filter(c => c.kind === 'expense' && activePicks.includes(c.key)).map(c => c.name), [allCategories, activePicks]);
+
+  const data = useMemo(() => filterByRange(scoped, range), [scoped, range]);
   const totals = useMemo(() => calculateTotals(data), [data]);
   const trend = useMemo(() => dailyTrend(data, range), [data, range]);
   const categories = useMemo(() => expenseByCategory(data), [data]);
-  const comparison = useMemo(() => monthlyComparison(expenses), [expenses]);
+  const comparison = useMemo(() => monthlyComparison(scoped), [scoped]);
   const budgetsPreview = useMemo(
     () =>
-      budgetRows(expenses, budgets, allCategories.filter(c => c.kind === 'expense').map(c => c.name), false)
+      budgetRows(expenses, budgets, filtered ? pickedExpenseNames : allCategories.filter(c => c.kind === 'expense').map(c => c.name), false)
         .filter(b => b.limit > 0)
         .sort((a, b) => b.percent - a.percent)
         .slice(0, 4),
-    [expenses, budgets, allCategories],
+    [expenses, budgets, allCategories, filtered, pickedExpenseNames],
   );
   const colorOf = (name: string, i: number) => allCategories.find(c => c.kind === 'expense' && c.name === name)?.color ?? i;
   const recent = useMemo(() => data.slice(0, 6), [data]);
@@ -88,8 +108,23 @@ export function Dashboard() {
   return (
     <PageFrame
       title="Dashboard"
-      subtitle="Your money at a glance."
-      actions={<RangeFilter range={range} onChange={setRange} options={['current_month', '30', '90', 'all', 'custom']} />}>
+      subtitle={filtered ? `Showing ${activePicks.length} categor${activePicks.length === 1 ? 'y' : 'ies'}` : 'Your money at a glance.'}
+      actions={
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <MultiSelector
+            label="Categories"
+            isLabelHidden
+            options={categoryOptions}
+            value={activePicks}
+            onChange={setPicked}
+            placeholder="All categories"
+            hasSearch
+            formatValue={items => (items.length === 1 ? items[0].label : `${items.length} categories`)}
+          />
+          {filtered ? <Button label="Clear" variant="ghost" onClick={() => setPicked([])} /> : null}
+          <RangeFilter range={range} onChange={setRange} options={['current_month', '30', '90', 'all', 'custom']} />
+        </HStack>
+      }>
       {attention.length > 0 ? (
         <Banner
           status={attention.some(x => x.status === 'overdue') ? 'error' : 'warning'}

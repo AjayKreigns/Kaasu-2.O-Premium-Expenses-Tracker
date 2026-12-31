@@ -8,7 +8,7 @@ import {HStack, VStack} from '@astryxdesign/core/Layout';
 import {Heading, Text} from '@astryxdesign/core/Text';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {RowMenu} from '../components/RowMenu';
 import {Dialog} from '@astryxdesign/core/Dialog';
 import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {NumberInput} from '@astryxdesign/core/NumberInput';
@@ -95,7 +95,7 @@ export function Goals() {
                           {g.name}
                         </Heading>
                       </HStack>
-                      <MoreMenu
+                      <RowMenu
                         size="sm"
                         label={`Actions for ${g.name}`}
                         items={[

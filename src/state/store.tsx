@@ -1,5 +1,5 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import type {Account, Bill, Budgets, Category, FlowType, Goal, Transaction} from '../lib/types';
+import type {Account, Bill, Budgets, Category, FlowType, Goal, Investment, Transaction} from '../lib/types';
 import {
   addSampleData,
   applyRecurringAtomic,
@@ -22,7 +22,7 @@ import {
 } from '../lib/db';
 import {buildSample} from '../lib/sample';
 import {computeRecurring} from '../lib/recurring';
-import {todayISO} from '../lib/dates';
+import {nowTime, todayISO} from '../lib/dates';
 import {advanceDue, billStatus, dueLabel} from '../lib/bills';
 import {accountBalances} from '../lib/stats';
 import {loadSettings, persistSettings, type Settings} from '../lib/settings';
@@ -41,6 +41,7 @@ interface Store {
   accounts: Account[];
   goals: Goal[];
   bills: Bill[];
+  investments: Investment[];
   settings: Settings;
   balances: Map<number, number>;
   defaultAccountId: number | undefined;
@@ -77,6 +78,8 @@ interface Store {
   saveBill: (b: Bill) => Promise<void>;
   removeBill: (id: number) => Promise<void>;
   payBill: (b: Bill) => Promise<void>;
+  saveInvestment: (i: Investment) => Promise<void>;
+  removeInvestment: (id: number) => Promise<void>;
 
   updateSettings: (patch: Partial<Settings>) => void;
   restoreBackup: (file: BackupFile) => Promise<void>;
@@ -85,7 +88,7 @@ interface Store {
 
 const StoreContext = createContext<Store | null>(null);
 
-const EMPTY: DataSnapshot = {transactions: [], budgets: {}, categories: [], accounts: [], goals: [], bills: []};
+const EMPTY: DataSnapshot = {transactions: [], budgets: {}, categories: [], accounts: [], goals: [], bills: [], investments: []};
 
 export function StoreProvider({children}: {children: ReactNode}) {
   const [data, setData] = useState<DataSnapshot>(EMPTY);
@@ -108,23 +111,26 @@ export function StoreProvider({children}: {children: ReactNode}) {
     backupTimer.current = window.setTimeout(() => {
       const d = dataRef.current;
       // Never overwrite an existing backup with an empty database
-      if (d.transactions.length === 0 && d.goals.length === 0 && d.bills.length === 0) return;
+      if (d.transactions.length === 0 && d.goals.length === 0 && d.bills.length === 0 && d.investments.length === 0) return;
       writeAutoBackup(d).catch(e => console.warn('Auto-backup failed', e));
     }, 3000);
   }, []);
 
-  const reload = useCallback(async () => {
-    const next = await loadAll();
+  const reload = useCallback(async (full = false) => {
+    const next = await loadAll({bootstrap: full});
     setData(next);
     dataRef.current = next;
     return next;
   }, []);
 
-  /** Run a write, refresh state, and queue an auto-backup. */
+  /**
+   * Run a write, refresh state, and queue an auto-backup. Only bulk operations (full = true) re-run the repair
+   * pass over the whole database; an ordinary edit just re-reads it.
+   */
   const commit = useCallback(
-    async (fn: () => Promise<unknown>) => {
+    async (fn: () => Promise<unknown>, full = false) => {
       await fn();
-      await reload();
+      await reload(full);
       scheduleBackup();
     },
     [reload, scheduleBackup],
@@ -167,6 +173,7 @@ export function StoreProvider({children}: {children: ReactNode}) {
       accounts: data.accounts,
       goals: data.goals,
       bills: data.bills,
+      investments: data.investments,
       settings,
       balances: accountBalances(data.accounts, data.transactions),
       defaultAccountId,
@@ -175,12 +182,12 @@ export function StoreProvider({children}: {children: ReactNode}) {
       generatedCount,
       hasSample,
       loadSample: async () => {
-        await commit(() => addSampleData(buildSample()));
+        await commit(() => addSampleData(buildSample()), true);
         setHasSample(true);
       },
       removeSample: async () => {
         const manifest = await getSampleManifest();
-        if (manifest) await commit(() => removeSampleData(manifest));
+        if (manifest) await commit(() => removeSampleData(manifest), true);
         setHasSample(false);
       },
 
@@ -203,15 +210,15 @@ export function StoreProvider({children}: {children: ReactNode}) {
         await commit(() => removeTransactions(ids));
         return gone;
       },
-      restore: list => commit(() => putTransactions(list)),
+      restore: list => commit(() => putTransactions(list), true),
       updateMany: (ids, patch) => {
         const set = new Set(ids);
         const list = dataRef.current.transactions.filter(t => t.id != null && set.has(t.id)).map(t => ({...t, ...patch}));
         return commit(() => putTransactions(list));
       },
       clearAll: () => commit(() => clearTransactions()),
-      replaceAll: list => commit(() => replaceTransactions(list)),
-      importMany: list => commit(() => putTransactions(list.map(({id: _id, ...rest}) => (void _id, rest)))),
+      replaceAll: list => commit(() => replaceTransactions(list), true),
+      importMany: list => commit(() => putTransactions(list.map(({id: _id, ...rest}) => (void _id, rest))), true),
       setBudgets: async b => {
         await saveBudgets(b);
         setData(d => ({...d, budgets: b}));
@@ -234,10 +241,12 @@ export function StoreProvider({children}: {children: ReactNode}) {
       removeGoal: id => commit(() => deleteItem('goals', id)),
       saveBill: b => commit(() => putItem('bills', b)),
       removeBill: id => commit(() => deleteItem('bills', id)),
+      saveInvestment: i => commit(() => putItem('investments', i)),
+      removeInvestment: id => commit(() => deleteItem('investments', id)),
       payBill: b =>
         commit(async () => {
           const accountId = b.accountId ?? defaultAccountId;
-          await saveTransaction({type: 'expense', amount: b.amount, desc: b.name, category: b.category, date: todayISO(), accountId, recurring: 'none', notes: 'Bill payment'});
+          await saveTransaction({type: 'expense', amount: b.amount, desc: b.name, category: b.category, date: todayISO(), time: nowTime(), accountId, recurring: 'none', notes: 'Bill payment'});
           const next: Bill = b.repeat === 'none' ? {...b, isPaid: true, lastPaid: todayISO()} : {...b, due: advanceDue(b.due, b.repeat), lastPaid: todayISO()};
           await putItem('bills', next);
         }),
@@ -254,7 +263,7 @@ export function StoreProvider({children}: {children: ReactNode}) {
         applyBackupSettings(file.settings);
         setActiveCurrency(file.settings.currency);
         setSettings(file.settings);
-        await reload();
+        await reload(true);
       },
       snapshot: () => dataRef.current,
     };

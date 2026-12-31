@@ -8,7 +8,7 @@ import {HStack, VStack} from '@astryxdesign/core/Layout';
 import {Heading, Text} from '@astryxdesign/core/Text';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {List, ListItem} from '@astryxdesign/core/List';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {RowMenu} from '../components/RowMenu';
 import {useImperativeAlertDialog} from '@astryxdesign/core/AlertDialog';
 import {useToast} from '@astryxdesign/core/Toast';
 import {BellAlertIcon, CalendarDaysIcon, CheckCircleIcon, ExclamationTriangleIcon, PlusIcon} from '@heroicons/react/24/outline';
@@ -90,7 +90,7 @@ export function Bills() {
                           {formatMoney(b.amount)}
                         </Text>
                         {status !== 'paid' ? <Button label="Mark paid" variant="secondary" size="sm" onClick={() => pay(b)} /> : null}
-                        <MoreMenu
+                        <RowMenu
                           size="sm"
                           label={`Actions for ${b.name}`}
                           items={[

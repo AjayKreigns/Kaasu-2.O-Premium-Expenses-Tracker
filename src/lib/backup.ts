@@ -90,6 +90,7 @@ export function validateBackup(x: unknown): BackupFile {
       accounts: d.accounts,
       goals: Array.isArray(d.goals) ? d.goals : [],
       bills: Array.isArray(d.bills) ? d.bills : [],
+      investments: Array.isArray(d.investments) ? d.investments : [],
     },
     settings: loadSettingsFrom(b.settings),
   };

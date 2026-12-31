@@ -10,6 +10,7 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {Selector} from '@astryxdesign/core/Selector';
 import {DateInput} from '@astryxdesign/core/DateInput';
+import {TimeInput, type ISOTimeString} from '@astryxdesign/core/TimeInput';
 import {FileInput} from '@astryxdesign/core/FileInput';
 import {Thumbnail} from '@astryxdesign/core/Thumbnail';
 import {Banner} from '@astryxdesign/core/Banner';
@@ -19,7 +20,7 @@ import {ArrowDownLeftIcon, ArrowUpRightIcon, ArrowsRightLeftIcon, ChatBubbleLeft
 import {Icon} from '@astryxdesign/core/Icon';
 import type {Recurrence, Transaction, TxType} from '../lib/types';
 import {asISO} from '../lib/types';
-import {todayISO} from '../lib/dates';
+import {nowTime, todayISO} from '../lib/dates';
 import {CURRENCIES} from '../lib/settings';
 import {currencySymbol, formatMoney} from '../lib/format';
 import {resizeImage} from '../lib/image';
@@ -34,6 +35,8 @@ interface Draft {
   desc: string;
   category: string;
   date: string;
+  /** HH:mm, or '' when the entry has no time */
+  time: string;
   recurring: Recurrence;
   accountId: string;
   toAccountId: string;
@@ -77,6 +80,7 @@ export function TransactionDialog({isOpen, editId, prefill, onClose}: Props) {
       desc: '',
       category: '',
       date: todayISO(),
+      time: nowTime(),
       recurring: 'none',
       accountId: valid != null ? String(valid) : '',
       toAccountId: '',
@@ -112,6 +116,7 @@ export function TransactionDialog({isOpen, editId, prefill, onClose}: Props) {
         desc: existing.desc === 'N/A' ? '' : existing.desc,
         category: existing.category,
         date: existing.date,
+        time: existing.time ?? '',
         recurring: existing.recurring ?? 'none',
         accountId: existing.accountId != null ? String(existing.accountId) : '',
         toAccountId: existing.toAccountId != null ? String(existing.toAccountId) : '',
@@ -131,6 +136,8 @@ export function TransactionDialog({isOpen, editId, prefill, onClose}: Props) {
         ...(prefill?.desc != null ? {desc: prefill.desc} : {}),
         ...(prefill?.category ? {category: prefill.category} : {}),
         ...(prefill?.date ? {date: prefill.date} : {}),
+        // A time of day only makes sense when the entry is for today; an earlier date starts without one
+        ...(prefill?.date && prefill.date !== todayISO() ? {time: ''} : {}),
         ...(prefill?.accountId != null ? {accountId: String(prefill.accountId)} : {}),
         ...(prefill?.toAccountId != null ? {toAccountId: String(prefill.toAccountId)} : {}),
       });
@@ -225,6 +232,7 @@ export function TransactionDialog({isOpen, editId, prefill, onClose}: Props) {
         desc: draft.desc.trim() || (isTransfer ? 'Transfer' : 'N/A'),
         category: isTransfer ? 'Transfer' : draft.category,
         date: draft.date,
+        ...(draft.time ? {time: draft.time} : {}),
         recurring: isTransfer ? 'none' : draft.recurring,
         lastRecurringDate: draft.date,
         accountId,
@@ -388,14 +396,24 @@ export function TransactionDialog({isOpen, editId, prefill, onClose}: Props) {
                 </HStack>
               </>
             )}
-            <DateInput
-              label="Date"
-              value={draft.date ? asISO(draft.date) : undefined}
-              onChange={v => set('date', v ?? '')}
-              isRequired
-              status={dateError ? {type: 'error', message: 'Pick a date'} : undefined}
-              width="100%"
-            />
+            <HStack gap={3} vAlign="start">
+              <DateInput
+                label="Date"
+                value={draft.date ? asISO(draft.date) : undefined}
+                onChange={v => set('date', v ?? '')}
+                isRequired
+                status={dateError ? {type: 'error', message: 'Pick a date'} : undefined}
+                width="100%"
+              />
+              <TimeInput
+                label="Time"
+                value={draft.time ? (draft.time as ISOTimeString) : undefined}
+                onChange={v => set('time', v ? v.slice(0, 5) : '')}
+                hasClear
+                isOptional
+                width="100%"
+              />
+            </HStack>
             {!isTransfer ? (
               <Selector
                 label="Repeat"
